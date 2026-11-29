@@ -222,6 +222,7 @@ public class AccessLogServiceImpl implements AccessLogService {
         long topDeviceCount = 0;
         for (Object[] row : rawDevices) {
             String dev = String.valueOf(row[0]);
+            if ("TABLET".equalsIgnoreCase(dev)) continue;
             long cnt = ((Number) row[1]).longValue();
             double pct = deviceTotal > 0 ? Math.round((cnt * 100.0 / deviceTotal) * 10.0) / 10.0 : 0.0;
             devicePoints.add(TrafficStatsResponse.DevicePoint.builder()
@@ -229,13 +230,19 @@ public class AccessLogServiceImpl implements AccessLogService {
                     .count(cnt)
                     .percentage(pct)
                     .build());
-            // Normalize key: "DESKTOP" -> "Desktop", "MOBILE" -> "Mobile", "TABLET" -> "Tablet"
+            // Normalize key: "DESKTOP" -> "Desktop", "MOBILE" -> "Mobile"
             String normalizedKey = dev.substring(0, 1).toUpperCase() + dev.substring(1).toLowerCase();
             deviceCounts.put(normalizedKey, cnt);
             if (cnt > topDeviceCount) {
                 topDeviceCount = cnt;
                 topDeviceName = normalizedKey;
             }
+        }
+        if (!deviceCounts.containsKey("Desktop")) {
+            deviceCounts.put("Desktop", deviceTotal > 0 ? deviceTotal : 0L);
+        }
+        if (!deviceCounts.containsKey("Mobile")) {
+            deviceCounts.put("Mobile", 0L);
         }
 
         return TrafficStatsResponse.builder()
