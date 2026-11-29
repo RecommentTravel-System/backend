@@ -27,7 +27,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -67,6 +69,11 @@ public class AccessLogServiceImpl implements AccessLogService {
             path = "/";
         }
 
+        // Bỏ qua hoàn toàn các truy cập trang admin – nhật ký chỉ ghi khách
+        if (path.startsWith("/admin")) {
+            return null;
+        }
+
         Long userId = request.getUserId();
         String userEmail = request.getUserEmail();
         String userFullName = request.getUserFullName();
@@ -81,6 +88,10 @@ public class AccessLogServiceImpl implements AccessLogService {
                         var userOpt = userRepository.findByEmail(principalName);
                         if (userOpt.isPresent()) {
                             var u = userOpt.get();
+                            // Nếu user có role ADMIN thì cũng bỏ qua, không ghi log
+                            if ("ADMIN".equalsIgnoreCase(u.getRole() != null ? u.getRole().name() : "")) {
+                                return null;
+                            }
                             if (userId == null) userId = u.getUserId();
                             if (userEmail == null) userEmail = u.getEmail();
                             if (userFullName == null) userFullName = u.getFullName();
@@ -88,17 +99,6 @@ public class AccessLogServiceImpl implements AccessLogService {
                     }
                 }
             } catch (Exception ignored) {
-            }
-        }
-
-        // Nếu truy cập các trang quản trị /admin mà chưa có user, gán với tài khoản Admin hệ thống
-        if ((userId == null || userEmail == null) && path.startsWith("/admin")) {
-            var adminOpt = userRepository.findByEmail("admin@gmail.com");
-            if (adminOpt.isPresent()) {
-                var admin = adminOpt.get();
-                if (userId == null) userId = admin.getUserId();
-                if (userEmail == null) userEmail = admin.getEmail();
-                if (userFullName == null) userFullName = admin.getFullName();
             }
         }
 
@@ -128,6 +128,13 @@ public class AccessLogServiceImpl implements AccessLogService {
 
         Specification<AccessLog> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
+
+            // Luôn loại bỏ log admin khỏi kết quả nhật ký
+            predicates.add(cb.not(cb.like(root.get("path"), "/admin%")));
+            predicates.add(cb.or(
+                cb.isNull(root.get("userEmail")),
+                cb.not(cb.like(cb.lower(root.get("userEmail")), "%admin%"))
+            ));
 
             if (keyword != null && !keyword.trim().isEmpty()) {
                 String search = "%" + keyword.trim().toLowerCase() + "%";
@@ -170,7 +177,7 @@ public class AccessLogServiceImpl implements AccessLogService {
         LocalDateTime startOfToday = LocalDate.now().atStartOfDay();
         long todayVisits = accessLogRepository.countByCreatedAtAfter(startOfToday);
         long todayUnique = accessLogRepository.countDistinctIpAddressByCreatedAtAfter(startOfToday);
-        long totalVisits = accessLogRepository.count();
+        long totalVisits = accessLogRepository.countExcludingAdmin();
         long totalUnique = accessLogRepository.countDistinctIpAddress();
 
         int daysBack = "day".equalsIgnoreCase(period) ? 1 : "week".equalsIgnoreCase(period) ? 7 : 30;
@@ -194,20 +201,25 @@ public class AccessLogServiceImpl implements AccessLogService {
         List<TrafficStatsResponse.PagePoint> topPages = new ArrayList<>();
         List<Object[]> rawPages = accessLogRepository.findTopVisitedPages(PageRequest.of(0, 7));
         for (Object[] row : rawPages) {
+            long pageVisits = ((Number) row[2]).longValue();
             topPages.add(TrafficStatsResponse.PagePoint.builder()
                     .path(String.valueOf(row[0]))
                     .pageTitle(row[1] != null ? String.valueOf(row[1]) : "Trang web")
-                    .visits(((Number) row[2]).longValue())
+                    .visits(pageVisits)
+                    .count(pageVisits) // FE compatibility
                     .build());
         }
 
         // 3. Device breakdown
         List<TrafficStatsResponse.DevicePoint> devicePoints = new ArrayList<>();
+        Map<String, Long> deviceCounts = new LinkedHashMap<>();
         List<Object[]> rawDevices = accessLogRepository.findDeviceTypeCounts();
         long deviceTotal = 0;
         for (Object[] row : rawDevices) {
             deviceTotal += ((Number) row[1]).longValue();
         }
+        String topDeviceName = "Desktop";
+        long topDeviceCount = 0;
         for (Object[] row : rawDevices) {
             String dev = String.valueOf(row[0]);
             long cnt = ((Number) row[1]).longValue();
@@ -217,6 +229,13 @@ public class AccessLogServiceImpl implements AccessLogService {
                     .count(cnt)
                     .percentage(pct)
                     .build());
+            // Normalize key: "DESKTOP" -> "Desktop", "MOBILE" -> "Mobile", "TABLET" -> "Tablet"
+            String normalizedKey = dev.substring(0, 1).toUpperCase() + dev.substring(1).toLowerCase();
+            deviceCounts.put(normalizedKey, cnt);
+            if (cnt > topDeviceCount) {
+                topDeviceCount = cnt;
+                topDeviceName = normalizedKey;
+            }
         }
 
         return TrafficStatsResponse.builder()
@@ -224,10 +243,13 @@ public class AccessLogServiceImpl implements AccessLogService {
                 .todayUniqueVisitors(todayUnique)
                 .totalVisits(totalVisits)
                 .totalUniqueVisitors(totalUnique)
+                .uniqueVisitors(totalUnique) // FE compatibility alias
                 .period(period)
                 .dailyTraffic(dailyList)
                 .topPages(topPages)
                 .deviceBreakdown(devicePoints)
+                .deviceCounts(deviceCounts)
+                .topDevice(topDeviceName)
                 .build();
     }
 

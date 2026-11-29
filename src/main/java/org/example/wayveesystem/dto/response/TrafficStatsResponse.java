@@ -4,6 +4,7 @@ import lombok.*;
 import lombok.experimental.FieldDefaults;
 
 import java.util.List;
+import java.util.Map;
 
 @Data
 @Builder
@@ -15,11 +16,14 @@ public class TrafficStatsResponse {
     long todayUniqueVisitors;
     long totalVisits;
     long totalUniqueVisitors;
+    long uniqueVisitors; // alias for totalUniqueVisitors (FE compatibility)
     String period;
+    String topDevice;
 
     List<DailyPoint> dailyTraffic;
     List<PagePoint> topPages;
     List<DevicePoint> deviceBreakdown;
+    Map<String, Long> deviceCounts; // { "Desktop": 1234, "Mobile": 567, "Tablet": 89 }
 
     @Data
     @Builder
@@ -39,6 +43,7 @@ public class TrafficStatsResponse {
         String path;
         String pageTitle;
         long visits;
+        long count; // alias for visits (FE compatibility)
     }
 
     @Data
