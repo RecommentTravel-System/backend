@@ -25,7 +25,7 @@ public interface AccessLogRepository extends JpaRepository<AccessLog, Long>, Jpa
     @Query("SELECT COUNT(DISTINCT a.ipAddress) FROM AccessLog a WHERE a.path NOT LIKE '/admin%' AND (a.userEmail IS NULL OR LOWER(a.userEmail) NOT LIKE '%admin%')")
     long countDistinctIpAddress();
 
-    @Query("SELECT a.path, MAX(a.pageTitle), COUNT(a.id) as cnt FROM AccessLog a WHERE a.path NOT LIKE '/admin%' AND (a.userEmail IS NULL OR LOWER(a.userEmail) NOT LIKE '%admin%') GROUP BY a.path ORDER BY cnt DESC")
+    @Query("SELECT a.path, a.pageTitle, COUNT(a.id) as cnt FROM AccessLog a WHERE a.path NOT LIKE '/admin%' AND (a.userEmail IS NULL OR LOWER(a.userEmail) NOT LIKE '%admin%') GROUP BY a.path, a.pageTitle ORDER BY cnt DESC")
     List<Object[]> findTopVisitedPages(Pageable pageable);
 
     @Query("SELECT a.deviceType, COUNT(a.id) FROM AccessLog a WHERE a.path NOT LIKE '/admin%' AND (a.userEmail IS NULL OR LOWER(a.userEmail) NOT LIKE '%admin%') GROUP BY a.deviceType")
